@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETF 持股進出</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="title-row">
+    <h1>ETF 持股進出</h1>
+    <span id="updated" class="muted"></span>
+  </div>
+  <div class="controls">
+    <button id="today" class="today on">今日</button>
+    <label class="range">期間
+      <select id="dateA" aria-label="起日"></select>
+      <span class="arrow">→</span>
+      <select id="dateB" aria-label="迄日"></select>
+    </label>
+    <span id="rangeNote" class="muted"></span>
+    <div class="seg" role="group" aria-label="ETF 範圍">
+      <button data-scope="active" class="on">主動式</button>
+      <button data-scope="passive">被動式</button>
+      <button data-scope="all">全部</button>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button data-tab="focus" class="on">焦點</button>
+    <button data-tab="stock">個股查詢</button>
+    <button data-tab="etf">ETF 查詢</button>
+    <button data-tab="fund">主動型基金推估</button>
+    <button data-tab="status">資料狀態</button>
+    <a class="tablink" href="cash.html">現金水位 ↗</a>
+  </nav>
+</header>
+
+<main>
+  <section id="tab-focus" class="tab on">
+    <p class="hint">所選期間內，各 ETF 對同一檔股票的實際買賣（張數變化）彙總；金額＝張數變化 × 收盤價。</p>
+    <div class="grid2">
+      <div class="card"><h2>多檔同步加碼</h2><div id="f-together"></div></div>
+      <div class="card"><h2>多檔同步減碼</h2><div id="f-together-sell"></div></div>
+      <div class="card"><h2>合計買超金額</h2><div id="f-buy"></div></div>
+      <div class="card"><h2>合計賣超金額</h2><div id="f-sell"></div></div>
+      <div class="card"><h2>新進持股</h2><div id="f-new"></div></div>
+      <div class="card"><h2>出清持股</h2><div id="f-exit"></div></div>
+    </div>
+  </section>
+
+  <section id="tab-stock" class="tab">
+    <div class="search">
+      <input id="stockInput" list="stockList" placeholder="輸入股票代號或名稱，例如 2330 或 台積電" autocomplete="off">
+      <datalist id="stockList"></datalist>
+    </div>
+    <div id="stockHead"></div>
+    <div class="card" id="stockChartCard" hidden>
+      <h2 id="stockChartTitle">各 ETF 持有張數</h2>
+      <div id="stockLegend" class="legend"></div>
+      <div id="stockChart" class="chart"></div>
+    </div>
+    <div class="card" id="stockFund" hidden>
+      <h2>主動型基金買賣推估</h2>
+      <div id="stockFundHead"></div>
+      <div id="stockFundTable"></div>
+      <p class="hint">推估＝投信買賣超 − 主動式 ETF − 被動式 ETF（單位：張）。有 ETF 缺資料、可能誤差超過推估張數的 25% 時不列推估，只列已知的投信與 ETF 買賣。固定扣全部台股型 ETF，不受上方「主動式／被動式」按鈕影響。可信度說明見「主動型基金推估」分頁。</p>
+    </div>
+    <div class="card"><div id="stockTable"></div></div>
+  </section>
+
+  <section id="tab-etf" class="tab">
+    <div class="search">
+      <select id="etfSelect" aria-label="選擇 ETF"></select>
+      <input id="etfSearch" list="etfSearchList" placeholder="或輸入代號／名稱搜尋，例如 00981A、統一" autocomplete="off" aria-label="搜尋 ETF">
+      <datalist id="etfSearchList"></datalist>
+      <div class="seg small" role="group" aria-label="篩選">
+        <button data-ef="changed" class="on">有變動</button>
+        <button data-ef="all">全部持股</button>
+        <button data-ef="new">新進</button>
+        <button data-ef="exit">出清</button>
+      </div>
+    </div>
+    <div id="etfHead"></div>
+    <div class="card"><div id="etfTable"></div></div>
+  </section>
+
+  <section id="tab-fund" class="tab">
+    <p class="hint">推估＝投信買賣超 − ETF 在市場上的買賣。把 ETF 以外的投信基金合起來當成一個個體，看它買賣了什麼。這是推算值，不是公布的數字。</p>
+    <div class="seg" id="fundView" aria-label="推估內容"><button data-v="flow">買賣推估</button><button data-v="pos">目前持有部位</button></div>
+    <div id="fundPos" hidden>
+      <div class="card"><div id="posHead"></div>
+        <input id="posQ" type="search" placeholder="搜尋股票代號或名稱" autocomplete="off">
+        <div id="posTable"></div></div>
+      <p class="hint">算法：基金月底公布的持股（投信投顧公會），加上之後每天推估的買賣。公會每月只公布每檔基金的前十大，其餘用最近一季的季報，再加上季底到月底推估的買賣；占基金不到 1% 的持股不會公布，所以是估計值。<br>
+      之後的買賣如果可信度低（主要是 ETF 在買賣），就不加進去，直接用月底的數字。可信度：高＝大部分是月底剛公布的；中＝較多從季報推算，或之後買賣變化大；低＝推估的賣超比公布的持股還多，兩邊對不起來。<br>
+      「投信持股−ETF」是另一種常見算法：看盤軟體那種投信持股，減掉全部 ETF 的持股。各家軟體的投信持股起點略有不同。灰字或負數＝這檔幾乎都是 ETF 持有，相減的結果不能當真。個股查詢頁的「持股比重」＝持股張數 ÷ 公司發行張數，投信＝主被動 ETF＋主動型基金。</p>
+    </div>
+    <div id="fundHead"></div>
+    <div id="fundBody">
+      <div class="card"><h2>推估買超</h2><div id="fund-buy"></div></div>
+      <div class="card"><h2>推估賣超</h2><div id="fund-sell"></div></div>
+      <p class="hint">可信度看推估值跟同期間 ETF 買賣量的比例：高＝推估值比 ETF 的買賣還大；中＝ETF 買賣量的四分之一以上；低＝這檔主要是 ETF 在買賣，剩下的可能只是誤差。<br>
+      只扣台股型 ETF（台股占持股 80% 以上）。海外型 ETF 隔天才公布持股，買賣的台股又少（約占推估金額 4%），所以不扣。<br>
+      有 ETF 缺持股時，逐檔股票算可能差多少：超過推估張數的 25% 就先不顯示，其他股票照常列出。<br>
+      看得到的是淨額：基金之間一買一賣會互相抵銷。0050 的申購贖回是券商直接交付股票，不會出現在投信買賣超，所以 0050 只扣換股的部分；0056 也有同樣情形，每天比對投信數字後決定扣不扣。</p>
+    </div>
+  </section>
+
+  <section id="tab-status" class="tab">
+    <p class="hint">每檔 ETF 最後一次抓取結果與歷史資料範圍。失敗的會在下次排程自動重試。被動式的「台股比重」＝持股中台股權重 ÷ 全部股票權重，≥ 80% 就自動追蹤。</p>
+    <div class="card"><div id="statusTable"></div></div>
+  </section>
+</main>
+
+<div id="tip" class="tip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
