@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主動 ETF 現金水位</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root { --bg:#fff; --fg:#1f2328; --muted:#6b7280; --grid:#e5e7eb; --card:#f8fafc; --line:#d0d7de;
+        --cash:#2563eb; --net:#93c5fd; --idx:#9ca3af; --in:#059669; --buy:#d97706; --act:#7c3aed; --up:#dc2626; --down:#059669; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#111418; --fg:#e6e6e6; --muted:#9aa3ad; --grid:#2a2f36; --card:#181c21; --line:#30363d;
+        --cash:#60a5fa; --net:#1e3a8a; --idx:#6b7280; --in:#34d399; --buy:#fbbf24; --act:#a78bfa; color-scheme:dark; } }
+:root[data-theme="dark"] { --bg:#111418; --fg:#e6e6e6; --muted:#9aa3ad; --grid:#2a2f36; --card:#181c21; --line:#30363d;
+        --cash:#60a5fa; --net:#1e3a8a; --idx:#6b7280; --in:#34d399; --buy:#fbbf24; --act:#a78bfa; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.55 "Noto Sans TC","Microsoft JhengHei",sans-serif; }
+main { max-width:1080px; margin:0 auto; padding-block:20px 48px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size:20px; margin:0; } h2 { font-size:15px; margin:0 0 2px; } .muted { color:var(--muted); font-size:13px; }
+.bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0 4px; }
+select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); min-width:0; max-width:100%; }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+.seg button { font:inherit; border:0; background:transparent; color:var(--fg); padding:6px 12px; cursor:pointer; }
+.seg button.on { background:var(--cash); color:#fff; }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:12px; }
+.kpi { background:var(--card); border:1px solid var(--grid); border-radius:10px; padding:10px 12px; }
+.kpi b { display:block; font-size:20px; margin-top:2px; } .kpi.wide { grid-column:span 2; } .kpi.wide b { font-size:16px; }
+.card { background:var(--card); border:1px solid var(--grid); border-radius:10px; padding:14px; margin-top:14px; }
+.chart { position:relative; height:260px; } .chart.sm { height:180px; }
+table { border-collapse:collapse; width:100%; font-size:13px; } th, td { padding:7px 8px; border-bottom:1px solid var(--grid); text-align:right; white-space:nowrap; }
+th:first-child, td:first-child { text-align:left; } tr.sel td { background:color-mix(in srgb, var(--cash) 12%, transparent); } tbody tr { cursor:pointer; }
+.wrap { overflow-x:auto; } .pos { color:var(--up); } .neg { color:var(--down); }
+.guide { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; margin-top:8px; }
+.guide div { border:1px solid var(--grid); border-radius:8px; padding:10px; background:var(--bg); }
+.guide b { display:block; margin-bottom:2px; }
+a { color:var(--cash); text-decoration:none; } a:hover { text-decoration:underline; }
+</style>
+</head>
+<body>
+<main>
+  <div class="muted"><a href="./">← 回 ETF 持股進出</a></div>
+  <h1>主動式 ETF 現金水位</h1>
+  <div class="muted" id="sub"></div>
+  <div class="bar">
+    <select id="pick"></select>
+    <div class="seg" id="range"><button data-n="22">近 1 月</button><button data-n="66">近 3 月</button><button data-n="0" class="on">全部</button></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="card"><h2>① 現金水位 vs 加權指數</h2>
+    <div class="muted">藍色面積＝帳上現金（100% − 股票）；淺色線＝淨現金（再扣期貨名目）；灰線＝加權指數（右軸）。</div>
+    <div class="chart"><canvas id="c1"></canvas></div></div>
+
+  <div class="card"><h2>② 現金是怎麼變的：每日拆解（億元）</h2>
+    <div class="muted">綠柱＝申贖淨流入（錢進來）；橘柱＝經理人股票淨買進（負的是賣出）；紫線＝累計主動調整（右軸）＝ 淨買進 − 申贖流入，往下走＝經理人在累積現金。</div>
+    <div class="chart"><canvas id="c2"></canvas></div>
+    <div class="muted" id="c2note"></div></div>
+
+  <div class="card"><h2>③ 規模（億元）</h2><div class="chart sm"><canvas id="c3"></canvas></div></div>
+
+  <div class="card"><h2>規模前 5 大比較</h2>
+    <div class="muted">近 20 日金額為累計；點一列可切換上面的圖。</div>
+    <div class="wrap" id="tbl"></div></div>
+
+  <div class="card"><h2>怎麼判斷是「資金湧入」還是「真的減碼」</h2>
+    <div class="guide">
+      <div><b>資金湧入，還沒買完</b>綠柱很高、橘柱比綠柱矮（甚至還在買）。現金變多是因為錢進來還沒投入，不是看空。之後幾天現金通常會降回來。</div>
+      <div><b>經理人主動減碼</b>綠柱不大，橘柱是負的（在賣股票），紫線往下走。這才是經理人真的把股票換成現金。</div>
+      <div><b>用期貨先補部位</b>帳上現金跳高、但淺色的淨現金沒那麼高，代表經理人先用期貨買進大盤曝險，現金只是暫時停著。</div>
+      <div><b>股價造成的</b>兩種柱子都很小，但現金比重還是變了。這通常是股價漲跌讓股票比重被動改變，跟大盤（灰線）對照就看得出來。</div>
+    </div>
+    <p class="muted">資料來源：各投信每日公布的持股與受益權單位數、證交所加權指數；只是公開資料整理，不構成投資建議。<br>算法：申贖淨流入＝受益權單位數變化 × 當日淨值；股票淨買進＝每檔股數變化 × 當日收盤價（配股、減資會有小誤差）。持有海外股票的 ETF 沒有收盤價，不做拆解。</p>
+  </div>
+</main>
+<script>
+function boot(P) {
+const css = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+const E = Object.keys(P.etfs), TOP = P.top, OPT = P.opt || [], others = E.filter(e => !TOP.includes(e) && !OPT.includes(e));
+const f1 = v => v == null ? "—" : v.toFixed(1), f2 = v => v == null ? "—" : v.toFixed(2);
+const sgn = v => v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(1);
+const cls = v => v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "";
+const pick = document.getElementById("pick");
+const opt = e => `<option value="${e}">${e} ${P.etfs[e].name}（${Math.round(P.etfs[e].aum).toLocaleString()} 億）</option>`;
+pick.innerHTML = `<optgroup label="規模前 5 大">${TOP.map(opt).join("")}</optgroup>` + (OPT.length ? `<optgroup label="有選擇權部位（看申贖為主）">${OPT.map(opt).join("")}</optgroup>` : "") + `<optgroup label="其他主動式">${others.map(opt).join("")}</optgroup>`;
+let cur = TOP[0], span = 0;
+const ch = {};
+
+function sum(rs, k) { const v = rs.map(r => r[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; }
+function verdict(rs, aum) {
+  if (!rs.length || rs.filter(r => r.tw_only === false).length > rs.length / 2) return ["無法拆解（含海外股票）", ""];
+  const f = sum(rs, "flow"), t = sum(rs, "trade"); if (f == null || t == null) return ["缺單位數，無法拆解", ""];
+  const a = t - f, th = aum * 0.01;
+  if (a <= -th) return f >= th && t >= 0 ? ["資金湧入，還沒買完", "現金增加主要是申購的錢還沒投入"] : t < 0 ? ["經理人主動減碼", "在賣股票、累積現金"] : ["流入大於買進", "有在買，但買得比流入少"];
+  if (a >= th) return t > 0 ? ["經理人動用現金加碼", "買進金額超過申購流入"] : ["用現金支應贖回", "贖回大於賣股，現金被用掉"];
+  return ["大致平衡", "現金變化主要來自股價漲跌"];
+}
+function rowsOf(e) { const rs = P.etfs[e].rows; return span ? rs.slice(-span) : rs; }
+
+function render() {
+  const d = P.etfs[cur], rs = rowsOf(cur), all = d.rows, last = all.at(-1), r5 = all.slice(-5);
+  const [v, why] = verdict(r5, last.aum || 0);
+  document.getElementById("sub").textContent = `${cur} ${d.name}（${d.issuer}）　資料 ${all[0].d} ～ ${last.d}`
+    + (OPT.includes(cur) ? "　｜有選擇權部位：現金水位僅供參考，申贖與股票買賣拆解照常" : "");
+  const hasOpt = OPT.includes(cur), od = [...all].reverse().find(r => r.opt != null) || last;
+  document.getElementById("kpis").innerHTML = [
+    ["帳上現金", f1(last.cash) + "%", last.d],
+    hasOpt ? ["選擇權曝險", f1(od.opt) + "%", `賣出買權為負；期貨 ${f1(od.fut || 0)}%、股＋期＋選 ${f1(od.stock + (od.fut || 0) + od.opt)}%`] : ["期貨曝險", f1(last.fut || 0) + "%", last.fut ? `台指期 ${(last.lots || 0).toLocaleString()} 口，名目約 ${Math.round(last.fut * (last.aum || 0) / 100)} 億；股＋期 ${f1(last.stock + last.fut)}%` : "沒有期貨"],
+    hasOpt ? ["淨現金（扣衍生品）", f1(od.net) + "%", "帳上現金 − 期貨 − 選擇權曝險，換算不確定"] : ["淨現金（扣期貨）", f1(last.net) + "%", "帳上現金 − 期貨曝險"],
+    ["近 5 日申贖淨流入", sgn(sum(r5, "flow")) + " 億", "錢進來為正"], ["近 5 日股票淨買進", sgn(sum(r5, "trade")) + " 億", "賣出為負"],
+  ].map(([a, b, c]) => `<div class="kpi"><span class="muted">${a}</span><b>${b}</b><span class="muted">${c}</span></div>`).join("")
+    + `<div class="kpi wide"><span class="muted">近 5 日判讀</span><b>${v}</b><span class="muted">${why}</span></div>`;
+
+  const L = rs.map(r => r.d.slice(5)), grid = css("--grid"), muted = css("--muted");
+  const base = { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, animation: false,
+    plugins: { legend: { labels: { color: muted, boxWidth: 12 } } },
+    scales: { x: { ticks: { color: muted, maxTicksLimit: 10 }, grid: { display: false } } } };
+  const mk = (id, cfg) => { if (ch[id]) ch[id].destroy(); ch[id] = new Chart(document.getElementById(id), cfg); };
+
+  mk("c1", { type: "line", data: { labels: L, datasets: [
+      { label: "帳上現金 %", data: rs.map(r => r.cash), borderColor: css("--cash"), backgroundColor: css("--cash") + "33", fill: true, pointRadius: 0, borderWidth: 2, yAxisID: "y" },
+      { label: "淨現金 %", data: rs.map(r => r.net), borderColor: css("--cash"), borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5, yAxisID: "y" },
+      { label: "加權指數", data: rs.map(r => P.taiex[r.d] ?? null), borderColor: css("--idx"), pointRadius: 0, borderWidth: 1.5, yAxisID: "y2" } ] },
+    options: { ...base, scales: { ...base.scales,
+      y: { title: { display: true, text: "%", color: muted }, ticks: { color: muted }, grid: { color: grid }, suggestedMin: 0 },
+      y2: { position: "right", ticks: { color: muted }, grid: { display: false } } },
+      plugins: { ...base.plugins, tooltip: { callbacks: { label: c => `${c.dataset.label}：${c.datasetIndex < 2 ? f2(c.raw) + "%" : Math.round(c.raw).toLocaleString()}` } } } } });
+
+  const ok = all.filter(r => r.tw_only === false).length <= all.length / 2;     // 多數日子能換算才畫
+  let cum = 0; const cumA = rs.map(r => (r.active == null ? cum : (cum += r.active), +cum.toFixed(2)));
+  mk("c2", { type: "bar", data: { labels: L, datasets: [
+      { label: "申贖淨流入", data: rs.map(r => ok && r.tw_only !== false ? r.flow : null), backgroundColor: css("--in"), yAxisID: "y" },
+      { label: "股票淨買進", data: rs.map(r => ok && r.tw_only !== false ? r.trade : null), backgroundColor: css("--buy"), yAxisID: "y" },
+      { label: "累計主動調整", type: "line", data: ok ? cumA : [], borderColor: css("--act"), pointRadius: 0, borderWidth: 2, yAxisID: "y2" } ] },
+    options: { ...base, scales: { ...base.scales,
+      y: { ticks: { color: muted }, grid: { color: grid }, title: { display: true, text: "億元", color: muted } },
+      y2: { position: "right", ticks: { color: muted }, grid: { display: false } } },
+      plugins: { ...base.plugins, tooltip: { callbacks: { label: c => `${c.dataset.label}：${sgn(c.raw)} 億`,
+        footer: items => { const r = rs[items[0].dataIndex]; return r.price == null ? "" : `股價效果 ${sgn(r.price)} 億｜帳上現金 ${f1(r.cash)}%`; } } } } } });
+  document.getElementById("c2note").textContent = !ok ? "這檔持有海外股票，沒有收盤價可以換算，所以不做拆解。"
+    : hasOpt ? "這檔有賣出選擇權：權利金收入、選擇權保證金也會讓現金變動，所以紫線（主動調整）會有一些偏差；綠柱（申贖）和橘柱（股票買賣）不受影響。" : "";
+
+  mk("c3", { type: "line", data: { labels: L, datasets: [
+      { label: "規模（億）", data: rs.map(r => r.aum), borderColor: css("--cash"), pointRadius: 0, borderWidth: 2 } ] },
+    options: { ...base, plugins: { legend: { display: false } }, scales: { ...base.scales, y: { ticks: { color: muted }, grid: { color: grid } } } } });
+
+  document.getElementById("tbl").innerHTML = `<table><thead><tr><th>ETF</th><th>規模（億）</th><th>帳上現金</th><th>淨現金</th><th>半年平均</th><th>近 20 日申贖</th><th>近 20 日淨買進</th><th>近 20 日主動調整</th><th>近 5 日判讀</th></tr></thead><tbody>` +
+    TOP.map(e => { const a = P.etfs[e].rows, l = a.at(-1), r20 = a.slice(-20), avg = a.reduce((s, r) => s + r.cash, 0) / a.length;
+      const ac = sum(r20, "active");
+      return `<tr data-e="${e}" class="${e === cur ? "sel" : ""}"><td>${e} ${P.etfs[e].name}</td><td>${Math.round(l.aum || 0).toLocaleString()}</td><td><b>${f1(l.cash)}%</b></td><td>${f1(l.net)}%</td><td>${f1(avg)}%</td>
+        <td class="${cls(sum(r20, "flow"))}">${sgn(sum(r20, "flow"))}</td><td class="${cls(sum(r20, "trade"))}">${sgn(sum(r20, "trade"))}</td><td class="${cls(ac)}">${sgn(ac)}</td><td>${verdict(a.slice(-5), l.aum || 0)[0]}</td></tr>`; }).join("") + "</tbody></table>";
+  document.querySelectorAll("#tbl tbody tr").forEach(tr => tr.onclick = () => { cur = tr.dataset.e; pick.value = cur; render(); });
+}
+pick.onchange = () => { cur = pick.value; render(); };
+document.querySelectorAll("#range button").forEach(b => b.onclick = () => {
+  span = +b.dataset.n; document.querySelectorAll("#range button").forEach(x => x.classList.toggle("on", x === b)); render(); });
+render();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
+new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+}
+fetch("data/cash.json", { cache: "no-cache" }).then(r => r.json()).then(boot)
+  .catch(() => { document.getElementById("sub").textContent = "現金水位資料還沒產生，請稍後再試。"; });
+</script>
+</body>
+</html>
